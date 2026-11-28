@@ -144,7 +144,8 @@ function onPos(lat, lon, acc) {
   updateNear();
   // Far from Wrocław (trying it at home): leave the map on the dwarves instead of jumping away.
   if (first && S.nearest && S.nearest._m > 30000) { S.follow = false; $('btn-locate').classList.remove('on'); }
-  if (S.follow) { if (first) map.setView(S.pos, Math.max(map.getZoom(), 18)); else map.panTo(S.pos, { animate: true }); }
+  if (S.follow) { if (first) map.setView(S.pos, Math.max(map.getZoom(), 18), { animate: false }); else map.panTo(S.pos, { animate: true }); }
+  if (first) refreshMap();
 }
 let watchId = null;
 function startGeo() {
@@ -354,7 +355,7 @@ $('btn-search').onclick = () => openSearch('goto');
 $('btn-gallery').onclick = () => pickFile($('gal'), null);
 $('btn-locate').onclick = () => {
   if (!S.pos) { startGeo(); return; }
-  S.follow = true; $('btn-locate').classList.add('on'); map.setView(S.pos, Math.max(map.getZoom(), 18));
+  S.follow = true; $('btn-locate').classList.add('on'); map.setView(S.pos, Math.max(map.getZoom(), 18), { animate: false });
 };
 $('near').onclick = e => {
   const a = e.target.closest('[data-near]'); if (!a) return; const d = S.nearest;
