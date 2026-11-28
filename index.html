@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dwarf Hunt Wrocław</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14213d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dwarf Hunt">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div id="app">
+  <section id="view-map" class="view">
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div class="top">
+        <div class="pill" id="score" aria-live="polite">… / …</div>
+        <div class="tools">
+          <button class="chip" id="btn-filter" type="button" aria-pressed="false">Hide caught</button>
+          <button class="round" id="btn-search" type="button" aria-label="Find a dwarf or a street">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <button class="round locate on" id="btn-locate" type="button" aria-label="Centre the map on me">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="near" id="near"><div class="txt"><b>Opening the map…</b></div></div>
+  </section>
+
+  <section id="view-album" class="view" hidden>
+    <div class="albumhead">
+      <div class="inner">
+        <h1>Dwarf <span>Album</span></h1>
+        <div class="progress">
+          <div class="count"><span id="got">0</span> <small>of <span id="total">…</span> caught</small></div>
+          <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+        </div>
+        <div class="controls">
+          <input class="field" id="q" type="search" placeholder="Street or dwarf name" aria-label="Search the album by street or dwarf name" autocomplete="off">
+          <select class="field" id="show" aria-label="Show">
+            <option value="all">All slots</option><option value="missing">Still missing</option><option value="got">Caught</option>
+          </select>
+          <button class="btn" id="btn-gallery" type="button">Add a photo from the gallery</button>
+        </div>
+        <p class="note" id="volatile" hidden>This browser is not keeping data (private window?). Catches will be lost when you close it.</p>
+      </div>
+    </div>
+    <div class="inner" id="album"></div>
+    <p class="inner empty" id="none" hidden>No dwarf matches that. Try a shorter part of the street name.</p>
+    <p class="inner foot">Dwarf names, positions and hints: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, so hints are mostly in Polish. Your photos stay on this phone.</p>
+  </section>
+
+  <nav class="tabs" aria-label="Views">
+    <button type="button" id="tab-map" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.500C5 14.800 12 22 12 22z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.500" r="2.500" fill="currentColor"/></svg>
+      Map
+    </button>
+    <button type="button" id="tab-album">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3v18" stroke="currentColor" stroke-width="2"/><rect x="11" y="7" width="6" height="7" rx="1" fill="currentColor"/></svg>
+      Album
+    </button>
+  </nav>
+</div>
+
+<div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="party" hidden></div>
+<div id="toast" role="status" hidden></div>
+<input id="cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="gal" type="file" accept="image/*" hidden>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
