@@ -15,11 +15,19 @@ const CENTER = [51.1100, 17.0320];   // Rynek
 const REACH = 40;                    // metres: close enough to catch
 const PIN_ZOOM = 17;                 // from this zoom on, dwarves are full pins instead of dots
 const CAP = '#d62839', FOIL = '#f4c95d';
+// The sync service for shared albums (worker/worker.js). On this PC it is the local test copy.
+const SYNC_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://' + location.hostname + ':8787' : 'https://dwarf-hunt-sync.a-baluseskul.workers.dev';
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTVWXYZ23456789', CODE_RE = /^[A-HJKMNP-TV-Z2-9]{10}$/;
+const store = {
+  get(k) { try { return localStorage.getItem('dh.' + k); } catch (e) { return null; } },
+  set(k, v) { try { if (v == null) localStorage.removeItem('dh.' + k); else localStorage.setItem('dh.' + k, String(v)); } catch (e) { /* storage blocked */ } },
+};
 
 const S = { list: [], byId: {}, caught: {}, pos: null, acc: 0, follow: true, hideCaught: false, inReach: new Set(), nearest: null,
-  pinSize: 0, geo: 'wait', view: 'map', sheetId: null, sheetUrl: null, mode: null, pending: null, target: null, nearHtml: '' };
+  pinSize: 0, geo: 'wait', view: 'map', sheetId: null, sheetUrl: null, mode: null, pending: null, target: null, nearHtml: '',
+  album: store.get('album'), me: store.get('name') || '', cursor: +store.get('cursor') || 0, joinCode: null, syncErr: null, waiting: 0, stuck: 0 };
 
-/* ---------- storage: everything stays in this browser ---------- */
+/* ---------- storage: photos live in this browser; a shared album also copies them to the sync service ---------- */
 let idb = null;
 const openDb = () => new Promise((res, rej) => {
   const r = indexedDB.open('dwarf-hunt', 1);
@@ -205,12 +213,13 @@ function closeSheet() {
   $('shade').hidden = true; $('sheet').textContent = ''; S.sheetId = null; S.mode = null;
   if (S.sheetUrl) { URL.revokeObjectURL(S.sheetUrl); S.sheetUrl = null; }
   if (S.pending) { URL.revokeObjectURL(S.pending.url); S.pending = null; }
+  S.joinCode = null;
 }
 const headHtml = (title, sub, pre) => '<div class="head">' + (pre || '') + '<div>' + title + (sub || '') + '</div><button class="x" data-act="close" aria-label="Close">×</button></div>';
 
 function openDwarf(d, askRelease) {
   const c = S.caught[d.i], h = hint(d);
-  let html = headHtml('<p class="sub">No. ' + d.no + (c ? ' · caught ' + esc(fmtDate(c.at)) : '') + '</p><h3>' + esc(d.n) + '</h3>', d.a ? '<p class="sub">also ' + esc(d.a) + '</p>' : '');
+  let html = headHtml('<p class="sub">No. ' + d.no + (c ? ' · caught ' + esc(fmtDate(c.at)) + (c.by ? ' by ' + esc(c.by) : '') : '') + '</p><h3>' + esc(d.n) + '</h3>', d.a ? '<p class="sub">also ' + esc(d.a) + '</p>' : '');
   if (c && c.thumb) html += '<img class="big" id="bigphoto" alt="Your photo of ' + esc(d.n) + '" src="' + c.thumb + '">';
   if (!c && S.inReach.has(d.i)) html += '<p class="inreach">He is within reach. Go and get him.</p>';
   html += '<dl><dt>Where</dt><dd>' + esc(addr(d)) + (S.pos && d._m != null && d._m < 30000 ? ' · ' + fmtDist(d._m) + (d._m >= 10 ? ' from you' : '') : '') + '</dd>' +
@@ -260,10 +269,10 @@ function renderResults() {
 function sheetMsg(text) { const m = $('msg'); if (m && !$('shade').hidden) { m.hidden = false; m.textContent = text; } else toast(text); }
 async function catchDwarf(d, file) {
   const old = S.caught[d.i];
-  const rec = { id: d.i, at: old ? old.at : new Date().toISOString(), photo: null, thumb: null };
+  const rec = { id: d.i, at: old ? old.at : new Date().toISOString(), by: S.me || (old && old.by) || '', photo: null, thumb: null, seq: null, dirty: S.album ? 'put' : null, rev: Date.now() };
   if (file) {
     sheetMsg('Sticking him in…');
-    try { rec.photo = await shrink(file, 1600, 0.85); rec.thumb = await shrink(file, 360, 0.8); }
+    try { rec.photo = await shrink(file, 1400, 0.82); rec.thumb = await shrink(file, 360, 0.8); }
     catch (e) { sheetMsg('That file is not a photo this album can read. Pick a JPEG or PNG picture.'); return; }
   }
   if (idb) {
@@ -272,15 +281,18 @@ async function catchDwarf(d, file) {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
   if (old && old.thumb) URL.revokeObjectURL(old.thumb);
-  S.caught[d.i] = { at: rec.at, has: !!rec.photo, thumb: rec.thumb ? URL.createObjectURL(rec.thumb) : null };
-  closeSheet(); afterChange(d);
+  S.caught[d.i] = { at: rec.at, by: rec.by, has: !!rec.photo, thumb: rec.thumb ? URL.createObjectURL(rec.thumb) : null };
+  closeSheet(); afterChange(d); localChange();
   if (old) openDwarf(d); else celebrate(d);
 }
 async function release(d) {
   const c = S.caught[d.i]; if (!c) return;
-  if (idb) { try { await tx('readwrite', s => s.delete(d.i)); } catch (e) { sheetMsg('Could not release him. Try again.'); return; } }
+  if (idb) {
+    try { await tx('readwrite', s => S.album ? s.put({ id: d.i, gone: true, at: new Date().toISOString(), dirty: 'del', rev: Date.now() }) : s.delete(d.i)); }
+    catch (e) { sheetMsg('Could not release him. Try again.'); return; }
+  }
   if (c.thumb) URL.revokeObjectURL(c.thumb);
-  delete S.caught[d.i]; closeSheet(); afterChange(d);
+  delete S.caught[d.i]; closeSheet(); afterChange(d); localChange();
 }
 function afterChange(d) { repaintPin(d); refreshMap(); updateNear(); paintSlot(d); renderCounts(); filterAlbum(); }
 function celebrate(d) {
@@ -298,6 +310,201 @@ async function gotFile(file) {
   try { const p = exifGps(await file.slice(0, 262144).arrayBuffer()); if (p) near = S.list.map(d => ({ d, m: dist(p[0], p[1], d.la, d.lo) })).filter(x => x.m < 400).sort((a, b) => a.m - b.m).slice(0, 5); } catch (e) { /* no location in the file */ }
   let url; try { url = URL.createObjectURL(await shrink(file, 360, 0.8)); } catch (e) { toast('That file is not a photo this album can read.'); return; }
   closeSheet(); S.pending = { file, url, near }; openSearch('assign');
+}
+
+/* ---------- shared album: sync ---------- */
+// Local first: a catch is saved on the phone at once and marked dirty; sync() sends dirty ones, then fetches what the
+// other phone did since the last cursor. The service numbers every change per album (seq); the newest write wins.
+let syncing = false, syncQueued = false, syncTimer = 0;
+const setCursor = n => { S.cursor = n; store.set('cursor', n); };
+const net = (url, opts) => fetch(url, opts).catch(() => { throw new Error('offline'); });
+function localChange() { if (!S.album) return; countWaiting().then(renderSync); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 300); }
+async function countWaiting() {
+  if (!idb) return; const all = await tx('readonly', s => s.getAll());
+  S.waiting = all.filter(r => r.dirty === 'put' || r.dirty === 'del').length; S.stuck = all.filter(r => r.dirty === 'stuck').length;
+}
+async function sync() {
+  if (!S.album || !idb) return;
+  if (syncing) { syncQueued = true; return; }
+  syncing = true; const album = S.album;
+  try {
+    if (store.get('merge')) { await pull(album); await markLocalOnly(); store.set('merge', null); }   // just joined: take theirs, then offer mine
+    await push(album); await pull(album);
+    S.syncErr = null;
+  } catch (e) { if (S.album === album) S.syncErr = e.message === 'gone' ? 'gone' : 'offline'; }
+  syncing = false; await countWaiting().catch(() => {}); renderSync();
+  if (syncQueued) { syncQueued = false; sync(); }
+}
+async function push(album) {
+  const all = await tx('readonly', s => s.getAll());
+  for (const r of all) {
+    if (r.dirty !== 'put' && r.dirty !== 'del') continue;
+    if (S.album !== album) throw new Error('stale');
+    const url = SYNC_URL + '/a/' + album + '/c/' + r.id; let res;
+    if (r.dirty === 'del') res = await net(url, { method: 'DELETE' });
+    else {
+      const f = new FormData(); f.set('at', r.at); f.set('by', r.by || S.me || '');
+      if (r.photo) {
+        f.set('photo', r.photo.size > 600000 ? await shrink(r.photo, 1280, 0.72) : r.photo, 'photo.jpg');
+        f.set('thumb', r.thumb || await shrink(r.photo, 360, 0.8), 'thumb.jpg');
+      }
+      res = await net(url, { method: 'PUT', body: f });
+    }
+    if (res.status === 404) throw new Error('gone');
+    if (res.status >= 500 && res.status !== 507) throw new Error('offline');
+    const cur = await tx('readonly', s => s.get(r.id));
+    if (!cur || cur.rev !== r.rev) continue;                       // changed again while it was being sent
+    if (!res.ok) { cur.dirty = 'stuck'; await tx('readwrite', s => s.put(cur)); continue; }
+    const out = await res.json();
+    if (r.dirty === 'del') await tx('readwrite', s => s.delete(r.id));
+    else { cur.dirty = null; cur.seq = out.seq; await tx('readwrite', s => s.put(cur)); }
+  }
+}
+async function pull(album) {
+  const news = [];
+  try {
+    for (;;) {
+      const res = await net(SYNC_URL + '/a/' + album + '/changes?since=' + S.cursor);
+      if (res.status === 404) throw new Error('gone'); if (!res.ok) throw new Error('offline');
+      const data = await res.json();
+      for (const c of data.changes) {
+        if (S.album !== album) throw new Error('stale');
+        const got = await applyRemote(album, c); if (got) news.push(got);
+        setCursor(c.seq);
+      }
+      setCursor(Math.max(S.cursor, data.seq));
+      if (data.changes.length < 500) break;
+    }
+  } finally {
+    if (news.length) {
+      refreshMap(); updateNear(); renderCounts(); filterAlbum();
+      const fresh = news.filter(n => n.fresh && n.by !== S.me);
+      if (fresh.length === 1) toast((fresh[0].by || 'Your partner') + ' caught ' + fresh[0].d.n);
+      else if (fresh.length > 1) toast(fresh.length + ' new catches in the shared album');
+    }
+  }
+}
+async function applyRemote(album, c) {
+  const d = S.byId[c.d]; if (!d) return null;
+  const cur = await tx('readonly', s => s.get(c.d));
+  if (cur && cur.seq === c.seq) return null;                                   // my own change coming back
+  if (cur && (cur.dirty === 'put' || cur.dirty === 'del')) return null;        // mine is newer and still to be sent
+  const old = S.caught[c.d];
+  if (c.del) {
+    if (!cur) return null;
+    await tx('readwrite', s => s.delete(c.d));
+    if (old) { if (old.thumb) URL.revokeObjectURL(old.thumb); delete S.caught[c.d]; repaintPin(d); paintSlot(d); }
+    return { d, by: c.by, fresh: false };
+  }
+  let thumb = null, photo = null;
+  if (c.photo) { thumb = await remoteBlob(album, c, 'thumb'); photo = thumb && await remoteBlob(album, c, 'photo'); }
+  await tx('readwrite', s => s.put({ id: c.d, at: c.at, by: c.by, thumb, photo, seq: c.seq, dirty: null, rev: Date.now() }));
+  if (old && old.thumb) URL.revokeObjectURL(old.thumb);
+  S.caught[c.d] = { at: c.at, by: c.by, has: !!photo, thumb: thumb ? URL.createObjectURL(thumb) : null };
+  repaintPin(d); paintSlot(d);
+  return { d, by: c.by, fresh: !old };
+}
+async function remoteBlob(album, c, part) {
+  const res = await net(SYNC_URL + '/a/' + album + '/c/' + c.d + '/' + part + '?v=' + c.seq);
+  if (res.status === 404) return null; if (!res.ok) throw new Error('offline');
+  return res.blob();
+}
+async function markLocalOnly() {
+  const all = await tx('readonly', s => s.getAll());
+  for (const r of all) { if (r.gone || r.seq != null || r.dirty) continue; r.dirty = 'put'; r.by = r.by || S.me; r.rev = Date.now(); await tx('readwrite', s => s.put(r)); }
+}
+async function resetSyncMarks() {
+  const all = await tx('readonly', s => s.getAll());
+  for (const r of all) {
+    if (r.gone) await tx('readwrite', s => s.delete(r.id));
+    else if (r.seq != null || r.dirty) { r.seq = null; r.dirty = null; await tx('readwrite', s => s.put(r)); }
+  }
+}
+function newCode() { const a = new Uint8Array(10); crypto.getRandomValues(a); return Array.from(a, x => CODE_CHARS[x % CODE_CHARS.length]).join(''); }
+async function enterAlbum(code, create) {
+  let res;
+  try { res = await fetch(SYNC_URL + '/a/' + code + (create ? '' : '/changes?since=999999999'), { method: create ? 'PUT' : 'GET' }); } catch (e) { return 'offline'; }
+  if (res.status === 404) return 'nocode'; if (!res.ok) return res.status === 507 ? 'full' : 'offline';
+  await resetSyncMarks();
+  S.album = code; store.set('album', code); setCursor(0); store.set('merge', '1'); S.syncErr = null;
+  sync(); return null;
+}
+async function leaveAlbum() {
+  S.album = null; store.set('album', null); store.set('merge', null); setCursor(0); S.syncErr = null; S.waiting = 0; S.stuck = 0;
+  if (idb) await resetSyncMarks();
+  renderSync();
+}
+function syncText() {
+  if (S.syncErr === 'gone') return 'This shared album no longer exists on the service. Your photos are still on this phone.';
+  const w = S.waiting ? S.waiting + (S.waiting === 1 ? ' catch' : ' catches') + ' waiting to be sent' : '';
+  if (S.syncErr) return 'No connection' + (w ? ', ' + w : '') + '. It retries by itself.';
+  return (w ? w.charAt(0).toUpperCase() + w.slice(1) : 'Everything is shared') + (S.stuck ? ' · ' + S.stuck + ' could not be shared' : '');
+}
+function renderSync() {
+  const line = $('syncline'); line.hidden = !S.album; line.textContent = S.album ? 'Shared album · ' + syncText() : '';
+  $('btn-share').classList.toggle('on', !!S.album);
+  $('btn-share').classList.toggle('warn', !!S.album && (!!S.syncErr || S.waiting > 0 || S.stuck > 0));
+  $('btn-share2').textContent = S.album ? 'Shared album' : 'Share the album';
+  const st = $('syncstate'); if (st) st.textContent = syncText();
+}
+
+function openShare(askLeave) {
+  const name = '<label class="lbl" for="myname">Your name</label><input class="field" id="myname" maxlength="20" autocomplete="given-name" value="' + esc(S.me) + '" placeholder="Shown next to your catches" style="flex:none">';
+  let html;
+  if (!idb) html = headHtml('<h3>Hunt together</h3>', '<p class="sub">This browser is not keeping data (private window?), so a shared album cannot work here.</p>');
+  else if (S.joinCode) {
+    html = headHtml('<h3>Join the shared album</h3>', '<p class="sub">You were invited to a shared dwarf album. Every catch and photo shows up for both of you.' +
+      (S.album ? ' You are in another shared album now; joining switches this phone to the new one.' : '') + ' Catches already on this phone are added to it.</p>') +
+      name + '<div class="acts"><button class="btn main grow" data-act="join-link">Join</button></div>';
+  } else if (!S.album) {
+    html = headHtml('<h3>Hunt together</h3>', '<p class="sub">Share one album with someone. Every catch and photo shows up for both of you.</p>') + name +
+      '<div class="acts"><button class="btn main grow" data-act="create">Start a shared album</button></div>' +
+      '<p class="lbl">Or join theirs</p><div class="acts"><input class="field" id="joincode" placeholder="Their code, like ABCDE-FGHJK" aria-label="Their code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn" data-act="join-code">Join</button></div>';
+  } else {
+    html = headHtml('<h3>Shared album</h3>', '<p class="sub" id="syncstate">' + esc(syncText()) + '</p>') +
+      '<p class="lbl">Invite link</p><p class="link" id="invite">' + esc(location.origin + location.pathname + '#join=' + S.album) + '</p>' +
+      '<div class="acts"><button class="btn main" data-act="send">Send the link</button><button class="btn" data-act="copy">Copy the link</button></div>' +
+      '<p class="lbl">Or the code to type in</p><p class="code">' + S.album.slice(0, 5) + '-' + S.album.slice(5) + '</p>' + name +
+      '<div class="acts">' + (askLeave ? '<button class="btn danger" data-act="leave">Yes, stop sharing on this phone</button>' : '<button class="btn danger" data-act="ask-leave">Leave the shared album</button>') + '</div>';
+  }
+  openSheet(html + '<p class="msg" id="msg" hidden></p>'); S.mode = 'share';
+}
+function shareAct(act) {
+  if (act === 'create' || act === 'join-code' || act === 'join-link') {
+    const name = ($('myname').value || '').trim().slice(0, 20);
+    if (!name) { sheetMsg('Type your name first.'); $('myname').focus(); return true; }
+    S.me = name; store.set('name', name);
+    let code = act === 'create' ? newCode() : S.joinCode;
+    if (act === 'join-code') {
+      code = ($('joincode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!CODE_RE.test(code)) { sheetMsg('That code does not look right. It has 10 letters and digits.'); return true; }
+    }
+    sheetMsg(act === 'create' ? 'Starting…' : 'Joining…');
+    enterAlbum(code, act === 'create').then(err => {
+      if (err) { sheetMsg(err === 'nocode' ? 'No shared album has that code. Check it with the person who invited you.' : err === 'full' ? 'The sync service is full, so a new shared album cannot be started.' : 'No connection to the sync service. Try again in a moment.'); return; }
+      S.joinCode = null; renderSync();
+      if (S.mode === 'share') { if (act === 'create') openShare(); else { closeSheet(); toast('Joined. The shared catches are coming in.'); } }
+    });
+    return true;
+  }
+  if (act === 'send' || act === 'copy') {
+    const link = $('invite').textContent;
+    if (act === 'send' && navigator.share) { navigator.share({ title: 'Dwarf Hunt Wrocław', text: 'Join my dwarf album', url: link }).catch(() => {}); return true; }
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => sheetMsg('Link copied.'), () => {
+      const r = document.createRange(); r.selectNodeContents($('invite')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); sheetMsg('Copy the selected link.');
+    });
+    return true;
+  }
+  if (act === 'ask-leave') { openShare(true); return true; }
+  if (act === 'leave') { leaveAlbum().then(() => { closeSheet(); toast('Sharing stopped. Your photos stay on this phone.'); }); return true; }
+  return false;
+}
+function readInvite() {
+  const m = /^#join=([A-Za-z0-9-]+)$/.exec(location.hash); if (!m) return;
+  const code = m[1].toUpperCase().replace(/-/g, '');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!CODE_RE.test(code) || code === S.album) return;
+  closeSheet(); S.joinCode = code; openShare();
 }
 
 /* ---------- album ---------- */
@@ -352,6 +559,7 @@ $('tab-map').onclick = () => show('map');
 $('tab-album').onclick = () => show('album');
 $('btn-filter').onclick = () => setHideCaught(!S.hideCaught);
 $('btn-search').onclick = () => openSearch('goto');
+$('btn-share').onclick = $('btn-share2').onclick = () => openShare();
 $('btn-gallery').onclick = () => pickFile($('gal'), null);
 $('btn-locate').onclick = () => {
   if (!S.pos) { startGeo(); return; }
@@ -374,6 +582,7 @@ $('shade').onclick = e => {
   if (pick) { const d = S.byId[pick.dataset.pick]; if (S.mode === 'assign' && S.pending) catchDwarf(d, S.pending.file); else showOnMap(d); return; }
   const a = e.target.closest('[data-act]'); if (!a) return; const d = S.byId[S.sheetId], act = a.dataset.act;
   if (act === 'close') closeSheet();
+  else if (shareAct(act)) return;
   else if (!d) return;
   else if (act === 'cam') pickFile($('cam'), d);
   else if (act === 'gal') pickFile($('gal'), d);
@@ -382,14 +591,21 @@ $('shade').onclick = e => {
   else if (act === 'ask-release') openDwarf(d, true);
   else if (act === 'release') release(d);
 };
-$('shade').addEventListener('input', e => { if (e.target.id === 'pq') renderResults(); });
+$('shade').addEventListener('input', e => {
+  if (e.target.id === 'pq') renderResults();
+  else if (e.target.id === 'myname' && S.album) { const v = e.target.value.trim().slice(0, 20); if (v) { S.me = v; store.set('name', v); } }   // saved as you type
+});
+window.addEventListener('hashchange', readInvite);
+window.addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 15000);
 $('party').onclick = e => { if (e.target === $('party') || e.target.closest('button')) { $('party').hidden = true; $('party').textContent = ''; } };
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('party').hidden) { $('party').hidden = true; } else if (!$('shade').hidden) closeSheet(); });
 
 (async function init() {
   try {
     idb = await openDb();
-    (await tx('readonly', s => s.getAll())).forEach(r => { S.caught[r.id] = { at: r.at, has: !!r.photo, thumb: r.thumb ? URL.createObjectURL(r.thumb) : null }; });
+    (await tx('readonly', s => s.getAll())).forEach(r => { if (!r.gone) S.caught[r.id] = { at: r.at, by: r.by || '', has: !!r.photo, thumb: r.thumb ? URL.createObjectURL(r.thumb) : null }; });
   } catch (e) { idb = null; $('volatile').hidden = false; }
   let list;
   try { list = await (await fetch('dwarves.json')).json(); }
@@ -400,5 +616,6 @@ document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (
   });
   S.list = list;
   buildAlbum(); renderCounts(); filterAlbum(); refreshMap(); renderNear(); startGeo();
+  await countWaiting().catch(() => {}); renderSync(); readInvite(); sync();
 })();
 })();

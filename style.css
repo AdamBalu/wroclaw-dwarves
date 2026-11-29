@@ -27,6 +27,7 @@ svg{display:block}
 
 /* controls floating on the map */
 .top{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.top{flex-wrap:wrap}
 .top>*{pointer-events:auto}
 .tools{display:flex;gap:8px;align-items:center}
 .pill{height:44px;padding:0 16px;border-radius:99px;background:var(--ink);color:var(--paper);font-family:var(--display);font-weight:800;font-size:18px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;box-shadow:var(--shadow);white-space:nowrap}
@@ -35,6 +36,9 @@ svg{display:block}
 .chip[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .round{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--page);display:grid;place-items:center;box-shadow:var(--shadow);padding:0}
 .round svg{width:22px;height:22px}
+.round{position:relative}
+.round.on{color:var(--ok)}
+.round.warn::after{content:"";position:absolute;top:2px;right:2px;width:11px;height:11px;border-radius:50%;background:var(--foil);border:2px solid var(--page)}
 .locate{position:absolute;z-index:2;right:max(12px,env(safe-area-inset-right,0px));bottom:34px;width:52px;height:52px;color:var(--muted)}
 .locate.on{color:var(--me)}
 
@@ -140,6 +144,10 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .row em{font-style:normal;color:var(--muted);font-size:13px;display:block}
 .row i{font-style:normal;font-size:12px;font-weight:600;color:var(--ok);white-space:nowrap}
 .msg{color:var(--cap);font-weight:600;margin:0}
+label.lbl{display:block}
+.link{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--slot);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;font-size:14px}
+.code{margin:0;font-family:var(--display);font-weight:800;font-size:26px;letter-spacing:.08em;user-select:all;-webkit-user-select:all}
+#syncline{font-size:13px}
 .inreach{margin:0;padding:8px 12px;border-radius:10px;background:var(--foil);color:#14213d;font-weight:600}
 
 /* the catch moment */

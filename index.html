@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div id="app">
@@ -26,6 +26,9 @@
         <div class="pill" id="score" aria-live="polite">… / …</div>
         <div class="tools">
           <button class="chip" id="btn-filter" type="button" aria-pressed="false">Hide caught</button>
+          <button class="round" id="btn-share" type="button" aria-label="Share the album with someone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.400 6.5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.600c1.800.9 3 2.700 3 5.400" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
           <button class="round" id="btn-search" type="button" aria-label="Find a dwarf or a street">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
           </button>
@@ -46,19 +49,21 @@
           <div class="count"><span id="got">0</span> <small>of <span id="total">…</span> caught</small></div>
           <div class="meter" aria-hidden="true"><i id="meter"></i></div>
         </div>
+        <p class="sub" id="syncline" hidden></p>
         <div class="controls">
           <input class="field" id="q" type="search" placeholder="Street or dwarf name" aria-label="Search the album by street or dwarf name" autocomplete="off">
           <select class="field" id="show" aria-label="Show">
             <option value="all">All slots</option><option value="missing">Still missing</option><option value="got">Caught</option>
           </select>
           <button class="btn" id="btn-gallery" type="button">Add a photo from the gallery</button>
+          <button class="btn" id="btn-share2" type="button">Share the album</button>
         </div>
         <p class="note" id="volatile" hidden>This browser is not keeping data (private window?). Catches will be lost when you close it.</p>
       </div>
     </div>
     <div class="inner" id="album"></div>
     <p class="inner empty" id="none" hidden>No dwarf matches that. Try a shorter part of the street name.</p>
-    <p class="inner foot">Dwarf names, positions and hints: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, so hints are mostly in Polish. Your photos stay on this phone.</p>
+    <p class="inner foot">Dwarf names, positions and hints: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, so hints are mostly in Polish. Your photos stay on this phone; a shared album also keeps a copy on the sync service for whoever has its code.</p>
   </section>
 
   <nav class="tabs" aria-label="Views">
@@ -80,6 +85,6 @@
 <input id="gal" type="file" accept="image/*" hidden>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

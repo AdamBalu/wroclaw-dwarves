@@ -1,0 +1,8 @@
+name = "dwarf-hunt-sync"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dwarf-hunt"
+database_id = "0ea89c16-5123-4e6a-8887-3b3ecea9cb12"
